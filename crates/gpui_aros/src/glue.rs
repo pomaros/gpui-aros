@@ -92,6 +92,10 @@ unsafe extern "C" {
     /// Record the main task + allocate the wake signal. Main thread, once,
     /// before the run loop.
     pub(crate) fn gpa_init_main();
+    /// Let this process and its threads run on the CPUs of `spec` ("any", or
+    /// a list such as "4-7"); later threads inherit. The number of tasks
+    /// changed, -1 without affinity support or for an invalid `spec`.
+    pub(crate) fn gpa_set_process_cpus(spec: *const c_char) -> c_int;
     /// Give back the wake signal and the run loop's timer. Main thread, once,
     /// after the run loop.
     pub(crate) fn gpa_shutdown_main();
