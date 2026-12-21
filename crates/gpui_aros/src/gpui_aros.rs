@@ -22,6 +22,8 @@ mod damage;
 pub mod input;
 mod renderer;
 #[cfg(any(target_os = "aros", test))]
+mod main_queue;
+#[cfg(any(target_os = "aros", test))]
 mod requesters;
 
 #[cfg(test)]
