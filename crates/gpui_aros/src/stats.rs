@@ -44,6 +44,8 @@ struct Stats {
     damage_px: u64,
     skipped: u32,
     events: u32,
+    /// Refreshes the frame clock skipped because frames ran late.
+    late: u32,
     kinds: [(&'static str, Sample); 6],
     widest: DamageRect,
     /// Primitives in the last scene drawn: (quads, monochrome sprites, all).
@@ -60,6 +62,7 @@ impl Default for Stats {
             damage_px: 0,
             skipped: 0,
             events: 0,
+            late: 0,
             kinds: [
                 ("Shadows", Sample::default()),
                 ("Quads", Sample::default()),
@@ -124,6 +127,14 @@ pub(crate) fn kind(kind: &'static str, d: Duration) {
     });
 }
 
+/// A refresh tick ended `refreshes` refreshes late (frame_clock.rs).
+pub(crate) fn late_ticks(refreshes: u32) {
+    STATS.with(|s| {
+        let mut s = s.borrow_mut();
+        s.late = s.late.saturating_add(refreshes);
+    });
+}
+
 /// One input event dispatched to GPUI.
 pub(crate) fn event() {
     STATS.with(|s| s.borrow_mut().events += 1);
@@ -157,7 +168,7 @@ fn report() {
             .map(|(m, c)| format!("{m}={}x{:.1}ms", c.count, c.total.as_secs_f64() * 1000.0))
             .collect();
         log::info!(
-            "gpui_aros frames={} draw avg={:.1}ms max={:.1}ms | painted={} raster avg={:.1}ms max={:.1}ms blit avg={:.1}ms max={:.1}ms px/paint={} widest={:?} kinds[{}] | scene quads={} glyphs={} all={} | text[{}] | identical={} events={}",
+            "gpui_aros frames={} draw avg={:.1}ms max={:.1}ms | painted={} raster avg={:.1}ms max={:.1}ms blit avg={:.1}ms max={:.1}ms px/paint={} widest={:?} kinds[{}] | scene quads={} glyphs={} all={} | text[{}] | identical={} events={} late_refreshes={}",
             s.frame.count,
             s.frame.avg_ms(),
             s.frame.max.as_secs_f64() * 1000.0,
@@ -175,6 +186,7 @@ fn report() {
             text.join(" "),
             s.skipped,
             s.events,
+            s.late,
         );
         *s = Stats { last_report: Some(now), ..Default::default() };
     });

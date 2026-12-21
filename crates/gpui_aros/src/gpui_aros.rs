@@ -19,6 +19,8 @@ mod stats;
 mod text_stats;
 mod atlas;
 mod damage;
+#[cfg(any(target_os = "aros", test))]
+mod frame_clock;
 pub mod input;
 mod renderer;
 #[cfg(any(target_os = "aros", test))]

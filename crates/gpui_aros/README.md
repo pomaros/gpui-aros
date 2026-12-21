@@ -27,6 +27,7 @@ these files through its own platform adaptation layer.
 |---|---|
 | `src/gpui_aros.rs` | crate root; the AROS shell modules are `cfg(target_os = "aros")` |
 | `src/platform.rs` | `ArosPlatform`: run loop, `Platform` methods |
+| `src/frame_clock.rs` | frame pacing: the display's refresh clock and each window's frame demand, host-tested |
 | `src/window.rs` | `ArosWindow`: Intuition window, callbacks, `draw`, event pump |
 | `src/renderer.rs` | `CpuRenderer`: tiny-skia rasterizer, one arm per `PrimitiveBatch` |
 | `src/damage.rs` | frame fingerprints and the dirty rectangle |
@@ -34,6 +35,7 @@ these files through its own platform adaptation layer.
 | `gpa_profile_*` in the glue | sampling profiler of the main task: `GPUI_AROS_PROFILE=<file>` samples its program counter every millisecond from its exec register frame and writes the samples at exit; `Ferail/scripts/aros-profile-symbolize.py` names them against the unstripped binary |
 | `src/atlas.rs` | `CpuAtlas`: etagere shelf packing over `Vec<u8>` textures |
 | `src/dispatcher.rs` | std-thread background pool and the main-thread queue |
+| `src/main_queue.rs` | the main-thread queue's end-of-life rule: after shutdown a runnable is dropped on the main thread and leaked on any other, host-tested |
 | `src/requesters.rs` | owned native requester threads, shutdown joins and byte-preserving DOS paths |
 | `src/display.rs` | one display from `gpa_screen_size` |
 | `src/input.rs` | RAWKEY to `Keystroke`, qualifiers to `Modifiers`, mouse |
@@ -46,7 +48,8 @@ these files through its own platform adaptation layer.
 
 `atlas`, `renderer`, `damage` and `input` are pure Rust and compile on any
 host: `cargo test -p gpui_aros` runs the conformance suite described in
-[PORTING.md](PORTING.md).
+[PORTING.md](PORTING.md), with the frame-pacing rules of `frame_clock` over
+virtual time and the main-thread queue's shutdown rule of `main_queue`.
 
 ## Platform contract
 
@@ -62,12 +65,31 @@ host: `cargo test -p gpui_aros` runs the conformance suite described in
   path. At 1400x900, a hovered row costs about 1 ms of raster and the whole
   window 4 to 10 ms; GPUI's own layout and paint of a file list costs more
   than that.
-- **Run loop.** One frame per 33 ms at most: drain the main-thread queue,
-  poll every window's IDCMP port, request frames, then `Wait()` on the union
-  of the window signal masks and the dispatcher's wake signal. When the
-  loop ends, the quit callbacks run, the dispatcher joins its workers, and
-  the wake signal and the loop's timer go back to Exec, so the program
-  returns with no signal allocated.
+- **Run loop.** Drain the main-thread queue, poll every window's IDCMP port
+  (events go to GPUI at once and only mark the window for the next frame),
+  run the refresh tick if one is due, then `Wait()` on the union of the
+  window signal masks and the dispatcher's wake signal, until the next tick
+  when a window wants frames and indefinitely otherwise. When the loop ends,
+  the quit callbacks run, the dispatcher joins its workers, and the wake
+  signal and the loop's timer go back to Exec, so the program returns with
+  no signal allocated.
+- **Frame pacing.** One refresh clock for the display at exec's VBlank
+  frequency (60 Hz on Apple Silicon; `GPUI_AROS_REFRESH_HZ` overrides it),
+  on a fixed grid of `timer.device` deadlines that the loop collects before
+  it runs any GPUI code. GPUI's frame waker and `schedule_frame` mark a
+  window's demand; on a tick only the windows with demand get the
+  request-frame callback, and a window that neither presented nor asked
+  again during a tick stops ticking, so an idle application gets no wakeup
+  at all. Input never draws by itself: everything that arrives between two
+  ticks is drawn by the next one, except that a key press on a window that
+  has not presented since the last tick draws at once, as on macOS. A frame
+  that overruns the period by less than a quarter starts the next one at
+  once; a longer overrun skips the missed refreshes and stays on the grid,
+  without catch-up frames. Intuition damage (`REFRESHWINDOW`) presents the
+  window again on the next tick. Inactive windows run at GPUI's inactive
+  rate (30 frames a second). `frame_clock.rs` documents the rules and tests
+  them over virtual time; the statistics line counts the refreshes skipped
+  (`late_refreshes`).
 - **Input.** RAWKEY codes go through `keymap.library` for the printable
   character and the unmodified key name; the Amiga keys map to GPUI's
   `platform` modifier, so `secondary-` bindings are Ctrl. Right-click reaches
