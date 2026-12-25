@@ -998,6 +998,9 @@ impl PlatformWindow for ArosWindow {
         }
         let handle = state.handle;
         state.renderer.as_mut().unwrap().draw(handle, scene);
+        // SAFETY: valid handle. The frame is in the window's layer now, also
+        // with the GPU: presenting it waits for it.
+        unsafe { glue::gpa_show_window(handle) };
         drop(state);
         self.inner.frames.did_present(&self.inner.demand, Instant::now());
     }
